@@ -1,0 +1,80 @@
+---
+- name: Автоматическое подключение нового приложения
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    service_name: "{{ svc_name }}"
+    git_repo: "{{ repo_url }}"
+    app_port: "{{ port }}"
+    build_dir: "/tmp/deploy_{{ svc_name }}"
+    nginx_conf_path: "/etc/nginx/conf.d/apps/{{ svc_name }}.conf"
+
+  tasks:
+    - name: 1. Валидация параметров
+      assert:
+        that:
+          - service_name is match("^[a-z0-9-]+$")
+          - app_port | int >= 8000 and app_port | int <= 9999
+        fail_msg: "Ошибка: неверное имя сервиса или порт вне диапазона 8000-9999!"
+
+    - name: 2. Проверка занятости порта
+      shell: "ss -tln | grep -q ':{{ app_port }} '"
+      register: port_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Проверка существующего контейнера
+      shell: "docker ps --filter 'name=^/{{ service_name }}$' --format '{{ '{{' }}.Names{{ '}}' }}'"
+      register: existing_container
+      changed_when: false
+
+    - name: Остановка при конфликте портов
+      fail:
+        msg: "ОШИБКА: Порт {{ app_port }} уже занят другим процессом!"
+      when: port_check.rc == 0 and existing_container.stdout != service_name
+
+    - name: 3. Клонирование репозитория
+      git:
+        repo: "{{ git_repo }}"
+        dest: "{{ build_dir }}"
+        force: yes
+
+    - name: 4. Сборка Docker-образа
+      command: "docker build -t img-{{ service_name }}:latest {{ build_dir }}"
+
+    - name: 5. Запуск контейнера
+      shell: |
+        docker rm -f {{ service_name }} || true
+        docker run -d --name {{ service_name }} --restart unless-stopped -p {{ app_port }}:{{ app_port }} -e APP_PORT={{ app_port }} img-{{ service_name }}:latest
+
+    - name: 6. Создание маршрута Nginx
+      copy:
+        dest: "{{ nginx_conf_path }}"
+        content: |
+          location /{{ service_name }}/ {
+              proxy_pass http://127.0.0.1:{{ app_port }}/;
+              proxy_set_header Host $host;
+          }
+      become: true
+
+    - name: 7. Проверка синтаксиса Nginx и откат при ошибке
+      block:
+        - command: nginx -t
+          become: true
+        - command: systemctl reload nginx
+          become: true
+      rescue:
+        - file:
+            path: "{{ nginx_conf_path }}"
+            state: absent
+          become: true
+        - fail:
+            msg: "Ошибка синтаксиса Nginx! Изменения отменены."
+
+    - name: 8. Проверка доступности через Nginx
+      uri:
+        url: "http://127.0.0{{ service_name }}/"
+        status_code: 200
+      retries: 5
+      delay: 1
