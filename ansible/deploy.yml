@@ -60,9 +60,9 @@
 
     - name: 7. Проверка синтаксиса Nginx и откат при ошибке
       block:
-        - command: nginx -t
+        - command: docker exec devops-nginx nginx -t
           become: true
-        - command: systemctl reload nginx
+        - command: docker exec devops-nginx nginx -s reload
           become: true
       rescue:
         - file:
