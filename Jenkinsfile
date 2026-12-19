@@ -9,7 +9,7 @@ pipeline {
         stage('Deploy via Ansible') {
             steps {
                 sh """
-                ansible-playbook /home/kostian/devops-lab10/ansible/deploy.yml \
+                sudo -u kostian /home/kostian/.local/bin/ansible-playbook ansible/deploy.yml \
                   -e "svc_name=${params.SERVICE_NAME}" \
                   -e "repo_url=${params.GIT_REPO}" \
                   -e "port=${params.APP_PORT}"
