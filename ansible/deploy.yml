@@ -8,7 +8,7 @@
     git_repo: "{{ repo_url }}"
     app_port: "{{ port }}"
     build_dir: "/tmp/deploy_{{ svc_name }}"
-    nginx_conf_path: "/etc/nginx/conf.d/apps/{{ svc_name }}.conf"
+    nginx_conf_path: "/opt/devops-nginx/apps/{{ svc_name }}.conf"
 
   tasks:
     - name: 1. Валидация параметров
